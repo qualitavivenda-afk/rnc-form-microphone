@@ -366,72 +366,94 @@ function v(id){return(document.getElementById(id)||{}).value||''}
 function vr(id){return v(id)||'—'}
 
 /* ---- DETTATURA VOCALE (Web Speech API) ---- */
+// NOTA: continuous=true è instabile su Chrome Android (il motore si riavvia
+// internamente e ripete segmenti già confermati). Si usano invece sessioni
+// brevi che si auto-riavviano: ogni sessione, al termine, "congela" solo il
+// proprio testo finale in dictateBaseText, eliminando le duplicazioni.
 let recognition=null;
 let isRecording=false;
 let dictateBaseText='';
-let dictateFinal='';
+let dictateBtnRef=null;
 
 function toggleDictation(btn){
   const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
   if(!SR){
     showToast('Dettatura non supportata su questo browser/dispositivo',false);
-    document.getElementById('dictate-hint').textContent='Dettatura non disponibile su questo browser. Funziona meglio su Chrome Android, aprendo il file via link HTTPS.';
+    document.getElementById('dictate-hint').textContent='Dettatura non disponibile su questo browser. Funziona meglio su Chrome Android o Safari iOS, aprendo il file via link HTTPS.';
     return;
   }
   if(isRecording){
-    recognition.stop();
+    isRecording=false; // richiesta di stop dell'utente: impedisce il riavvio automatico
+    if(recognition) recognition.stop();
     return;
   }
+
   const textarea=document.getElementById('desc_nc');
   dictateBaseText=textarea.value;
   if(dictateBaseText && !/\s$/.test(dictateBaseText)) dictateBaseText+=' ';
-  dictateFinal='';
+  dictateBtnRef=btn;
+  isRecording=true;
+  btn.classList.add('recording');
+  document.getElementById('dictate-hint').textContent='In ascolto… tocca di nuovo il microfono per fermare';
+  runDictationSession(SR,textarea);
+}
 
+function runDictationSession(SR,textarea){
   recognition=new SR();
   recognition.lang='it-IT';
-  recognition.continuous=true;
+  recognition.continuous=false;
   recognition.interimResults=true;
-
-  recognition.onstart=()=>{
-    isRecording=true;
-    btn.classList.add('recording');
-    document.getElementById('dictate-hint').textContent='In ascolto… tocca di nuovo il microfono per fermare';
-  };
+  let sessionFinal='';
 
   recognition.onresult=(e)=>{
     let interim='';
-    for(let i=e.resultIndex;i<e.results.length;i++){
-      const t=e.results[i][0].transcript;
-      if(e.results[i].isFinal) dictateFinal+=t+' ';
-      else interim+=t;
+    for(let i=0;i<e.results.length;i++){
+      const res=e.results[i];
+      if(res.isFinal) sessionFinal+=res[0].transcript;
+      else interim+=res[0].transcript;
     }
-    textarea.value=dictateBaseText+dictateFinal+interim;
+    textarea.value=dictateBaseText+sessionFinal+interim;
     updateProgress();
   };
 
   recognition.onerror=(e)=>{
     if(e.error==='not-allowed'||e.error==='service-not-allowed'){
       showToast('Permesso microfono negato',false);
-    }else if(e.error==='no-speech'){
-      // nessun parlato rilevato, non è un errore bloccante
+      isRecording=false;
+    }else if(e.error==='no-speech'||e.error==='aborted'){
+      // gestito da onend, non bloccante
     }else{
       showToast('Errore dettatura: '+e.error,false);
     }
   };
 
   recognition.onend=()=>{
-    isRecording=false;
-    btn.classList.remove('recording');
-    document.getElementById('dictate-hint').textContent='Tocca il microfono per dettare il testo';
-    dictateBaseText=textarea.value;
-    dictateFinal='';
+    if(sessionFinal){
+      dictateBaseText+=sessionFinal+' ';
+      textarea.value=dictateBaseText;
+      updateProgress();
+    }
+    if(isRecording){
+      // l'utente non ha fermato manualmente: avvia una nuova sessione per continuare
+      try{ runDictationSession(SR,textarea); }
+      catch(err){ isRecording=false; stopDictationUI(); }
+    }else{
+      stopDictationUI();
+    }
   };
 
   try{
     recognition.start();
   }catch(err){
     showToast('Impossibile avviare la dettatura',false);
+    isRecording=false;
+    stopDictationUI();
   }
+}
+
+function stopDictationUI(){
+  if(dictateBtnRef) dictateBtnRef.classList.remove('recording');
+  document.getElementById('dictate-hint').textContent='Tocca il microfono per dettare il testo';
 }
 
 /* ---- PHOTO MANAGEMENT ---- */
@@ -765,7 +787,7 @@ async function exportPDF(){
 /* ---- RESET ---- */
 function resetForm(){
   if(!confirm('Pulire tutti i campi?'))return;
-  if(isRecording&&recognition){recognition.stop();}
+  if(isRecording){isRecording=false;if(recognition)recognition.stop();}
   document.querySelectorAll('input,select,textarea').forEach(el=>el.value='');
   document.querySelectorAll('.check-box').forEach(b=>b.classList.remove('checked'));
   document.querySelectorAll('.status-pill').forEach(b=>b.className='status-pill');
