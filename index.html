@@ -345,7 +345,7 @@ let currentSev='critica';
 let photos=[];
 
 function pad(n){return String(n).padStart(2,'0')}
-function generateId(){const d=new Date();return 'RNC-'+d.getFullYear()+pad(d.getMonth()+1)+pad(d.getDate())+'-'+pad(d.getHours())+pad(d.getMinutes())}
+function generateId(){const d=new Date();return 'RNC-'+d.getFullYear()+pad(d.getMonth()+1)+pad(d.getDate())}
 
 const REQUIRED=['societa','compilatore','impianto','produttore','fornitore','prodotto','motivo','desc_nc'];
 
@@ -580,7 +580,7 @@ async function exportPDF(){
     const stato=statoMap[currentStatus];
     doc.text('Stato: '+stato,W-M,17,{align:'right'});
     doc.setFontSize(7);
-    doc.text('Generato il '+new Date().toLocaleString('it-IT'),W-M,22,{align:'right'});
+    doc.text('Generato il '+new Date().toLocaleDateString('it-IT'),W-M,22,{align:'right'});
     y=32;
 
     /* Gravità badge */
